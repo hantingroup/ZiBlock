@@ -23,6 +23,7 @@ import {
   FieldLexiconField,
   FieldLexiconName,
   columnOptions,
+  enumValueOptions,
   schemaGroupOptions,
 } from "../fields/lexicon";
 import {
@@ -125,8 +126,10 @@ Blockly.Extensions.register(
   "lexicon_enum_block",
   function (this: Blockly.Block) {
     const valueField = this.getField("VALUE");
-    if (valueField instanceof FieldEnumValue)
+    if (valueField instanceof FieldEnumValue) {
+      valueField.setOptions(() => enumValueOptions(this));
       valueField.setOnChange(() => validateConditionBlock(this));
+    }
   },
 );
 

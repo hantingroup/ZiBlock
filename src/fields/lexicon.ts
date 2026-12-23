@@ -3,9 +3,9 @@
  *
  * The lexicon, group and output-column pickers read their options from the
  * cached lexicon metadata (fetching it on first use), the enum field offers
- * the column's `enummap` labels plus a local history of custom values, and the
- * macro field offers the fetched macro table. Long option lists are filtered
- * by `FlexibleDropdown`.
+ * the columns' `enumvars` labels as a fixed dropdown, and the macro field
+ * offers the fetched macro table. Long option lists are filtered by
+ * `FlexibleDropdown`.
  */
 
 import * as Blockly from "blockly";
@@ -30,8 +30,6 @@ import {
 import { FlexibleDropdown, type DropdownJson } from "./flexible-dropdown";
 
 const DEFAULT_LEXICON = "词";
-const ENUM_HISTORY_KEY = "ziblock:enum-history";
-const ENUM_LIST_ID = "ziblock-enum-values";
 
 // Lexicon name ===============================================================
 
@@ -119,42 +117,8 @@ export class FieldLexiconField extends FlexibleDropdown {
 
 // Enum value =================================================================
 //
-// Offers the enum labels the lexicon metadata maps for the relevant columns,
-// followed by a local history of previously used (custom) values.
-
-function enumHistory(): Record<string, string[]> {
-  try {
-    const raw = localStorage.getItem(ENUM_HISTORY_KEY);
-    return raw ? (JSON.parse(raw) as Record<string, string[]>) : {};
-  } catch {
-    return {};
-  }
-}
-
-function enumValues(key: string): string[] {
-  return enumHistory()[key] ?? [];
-}
-
-function rememberEnumValue(key: string, value: string) {
-  if (!key || !value) return;
-  try {
-    const history = enumHistory();
-    const values = history[key] ?? [];
-    history[key] = [value, ...values.filter((item) => item !== value)].slice(0, 50);
-    localStorage.setItem(ENUM_HISTORY_KEY, JSON.stringify(history));
-  } catch {
-    // Local storage can be unavailable; suggestions are a convenience.
-  }
-}
-
-function enumKey(block: Blockly.Block | null | undefined): string {
-  if (!block) return "";
-  const lexicon = findEnclosingLexicon(block);
-  const name = lexicon ? lexiconBlockName(lexicon) : "";
-  const group = findEnclosingGroup(block);
-  const groupName = group ? String(group.getFieldValue("GROUP") ?? "") : "";
-  return `${name}::${groupName}`;
-}
+// Fixed dropdown over the `enumvars` labels the lexicon metadata publishes for
+// the columns relevant to this block.
 
 /**
  * Enum labels published in the lexicon metadata for this block's group. The
@@ -162,7 +126,7 @@ function enumKey(block: Blockly.Block | null | undefined): string {
  * columns of schema groups that can run SEnum queries are considered, falling
  * back to every enum column when the metadata has no such schema.
  */
-function enumMapValues(block: Blockly.Block | null | undefined): string[] {
+function enumVars(block: Blockly.Block | null | undefined): string[] {
   if (!block) return [];
   const lexicon = findEnclosingLexicon(block);
   const name = lexicon ? lexiconBlockName(lexicon) : "";
@@ -174,7 +138,7 @@ function enumMapValues(block: Blockly.Block | null | undefined): string[] {
   }
   const groupBlock = findEnclosingGroup(block);
   const group = groupBlock ? String(groupBlock.getFieldValue("GROUP") ?? "") : "";
-  let columns = meta.columns.filter((column) => column.enumValues.length > 0);
+  let columns = meta.columns.filter((column) => column.enumVars.length > 0);
   if (group) {
     columns = columns.filter((column) => column.groups.includes(group));
   } else {
@@ -188,143 +152,36 @@ function enumMapValues(block: Blockly.Block | null | undefined): string[] {
     );
     if (inSchemas.length > 0) columns = inSchemas;
   }
-  return [...new Set(columns.flatMap((column) => column.enumValues))];
+  return [...new Set(columns.flatMap((column) => column.enumVars))];
 }
 
-/** Enum-map labels first, then remembered values not already among them. */
-function enumOptions(block: Blockly.Block | null | undefined): string[] {
-  const mapped = enumMapValues(block);
-  const history = enumValues(enumKey(block)).filter(
-    (value) => !mapped.includes(value),
-  );
-  return [...mapped, ...history];
+export function enumValueOptions(block: Blockly.Block): Blockly.MenuOption[] {
+  return enumVars(block).map((value): Blockly.MenuOption => [value, value]);
 }
 
-function populateEnumDatalist(block: Blockly.Block | null | undefined) {
-  if (typeof document === "undefined") return;
-  let list = document.getElementById(ENUM_LIST_ID) as HTMLDataListElement | null;
-  if (!list) {
-    list = document.createElement("datalist");
-    list.id = ENUM_LIST_ID;
-    document.body.appendChild(list);
-  }
-  list.replaceChildren(
-    ...enumOptions(block).map((value) => {
-      const option = document.createElement("option");
-      option.value = value;
-      return option;
-    }),
-  );
-}
-
-const ENUM_CUSTOM = "\u0000custom";
-
-function enumMenuItem(text: string, onClick: () => void): HTMLButtonElement {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.textContent = text;
-  button.style.cssText =
-    "display:block;width:100%;padding:6px 12px;border:0;background:transparent;" +
-    "text-align:left;font:inherit;cursor:pointer;white-space:nowrap;";
-  button.addEventListener("mouseenter", () => {
-    button.style.background = "rgba(0,0,0,.08)";
-  });
-  button.addEventListener("mouseleave", () => {
-    button.style.background = "transparent";
-  });
-  button.addEventListener("click", (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    onClick();
-  });
-  return button;
-}
-
-export class FieldEnumValue extends Blockly.FieldTextInput {
-  // Not a private field: the base constructor calls doValueUpdate_ before
-  // subclass field initializers run.
-  onChangeHandler?: (value: string) => void;
-
+export class FieldEnumValue extends FlexibleDropdown {
   constructor(value = "") {
-    super(value);
-  }
-
-  setOnChange(handler: (value: string) => void) {
-    this.onChangeHandler = handler;
+    super(() => [], value);
   }
 
   static override fromJson(options: Blockly.FieldConfig): FieldEnumValue {
     return new FieldEnumValue((options as { text?: string }).text ?? "");
   }
 
-  protected override doValueUpdate_(newValue: string): void {
-    super.doValueUpdate_(newValue);
-    this.onChangeHandler?.(newValue);
-  }
-
-  /** Remember the committed value once the editor closes, not every keystroke. */
-  protected override widgetDispose_(): void {
-    super.widgetDispose_();
-    const value = this.getValue();
-    if (value) rememberEnumValue(enumKey(this.getSourceBlock()), value);
-  }
-
-  /** Opens the text editor with the remembered values as suggestions. */
-  private openTextEditor(
-    e?: Event,
-    quietInput?: boolean,
-    manageEphemeralFocus?: boolean,
-  ) {
-    super.showEditor_(e, quietInput, manageEphemeralFocus);
-    if (!this.htmlInput_) return;
-    populateEnumDatalist(this.getSourceBlock());
-    this.htmlInput_.setAttribute("list", ENUM_LIST_ID);
-    this.htmlInput_.placeholder = enumMapValues(this.getSourceBlock()).length
-      ? "自定义枚举值"
-      : "枚举值（会记住用过的值）";
-  }
-
-  protected override showEditor_(
-    e?: Event,
-    quietInput?: boolean,
-    manageEphemeralFocus?: boolean,
-  ): void {
-    if (typeof document === "undefined") return;
-    const values = enumOptions(this.getSourceBlock());
-    // Nothing mapped or remembered yet: no dropdown to show.
-    if (values.length === 0) {
-      this.openTextEditor(e, quietInput, manageEphemeralFocus);
-      return;
-    }
-
-    const content = Blockly.DropDownDiv.getContentDiv();
-    content.replaceChildren();
-    const list = document.createElement("div");
-    list.style.cssText =
-      "display:flex;flex-direction:column;min-width:140px;max-height:300px;" +
-      "overflow-y:auto;";
-
-    const choose = (value: string) => {
-      if (value === ENUM_CUSTOM) {
-        // Release the dropdown's focus immediately, then reuse the editor.
-        Blockly.DropDownDiv.hideWithoutAnimation();
-        this.openTextEditor();
-      } else {
-        Blockly.DropDownDiv.hide();
-        rememberEnumValue(enumKey(this.getSourceBlock()), value);
-        this.setValue(value);
-      }
-    };
-
-    for (const value of values)
-      list.append(enumMenuItem(value, () => choose(value)));
-    list.append(enumMenuItem("自定义…", () => choose(ENUM_CUSTOM)));
-    content.append(list);
-
-    const block = this.getSourceBlock();
-    if (block instanceof Blockly.BlockSvg)
-      Blockly.DropDownDiv.setColour(block.getColour(), block.getColourTertiary());
-    Blockly.DropDownDiv.showPositionedByField(this);
+  /**
+   * Only the lexicon's `enumvars` labels are accepted once the metadata has
+   * arrived. While it is still on its way the saved value is let through, so
+   * restoring a workspace does not lose the user's choice.
+   */
+  protected override doClassValidation_(newValue?: string): string | null {
+    const value = newValue ?? "";
+    const options = this.getOptions(false);
+    if (options.length === 0) return value;
+    return options.some(
+      (option) => option !== "separator" && option[1] === value,
+    )
+      ? value
+      : null;
   }
 }
 
