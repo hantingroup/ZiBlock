@@ -2,9 +2,10 @@
  * Fields used by the lexicon blocks.
  *
  * The lexicon, group and output-column pickers read their options from the
- * cached lexicon metadata (fetching it on first use), the enum field keeps a
- * local history of values, and the macro field offers the fetched macro table.
- * Long option lists are filtered by `FlexibleDropdown`.
+ * cached lexicon metadata (fetching it on first use), the enum field offers
+ * the column's `enummap` labels plus a local history of custom values, and the
+ * macro field offers the fetched macro table. Long option lists are filtered
+ * by `FlexibleDropdown`.
  */
 
 import * as Blockly from "blockly";
@@ -118,7 +119,8 @@ export class FieldLexiconField extends FlexibleDropdown {
 
 // Enum value =================================================================
 //
-// A text field with a local history of previously used values.
+// Offers the enum labels the lexicon metadata maps for the relevant columns,
+// followed by a local history of previously used (custom) values.
 
 function enumHistory(): Record<string, string[]> {
   try {
@@ -154,6 +156,50 @@ function enumKey(block: Blockly.Block | null | undefined): string {
   return `${name}::${groupName}`;
 }
 
+/**
+ * Enum labels published in the lexicon metadata for this block's group. The
+ * column belongs to the enclosing 组 when one is set; without a group, only
+ * columns of schema groups that can run SEnum queries are considered, falling
+ * back to every enum column when the metadata has no such schema.
+ */
+function enumMapValues(block: Blockly.Block | null | undefined): string[] {
+  if (!block) return [];
+  const lexicon = findEnclosingLexicon(block);
+  const name = lexicon ? lexiconBlockName(lexicon) : "";
+  if (!name) return [];
+  const meta = getCachedLexiconMeta(name);
+  if (!meta) {
+    void loadLexiconMeta(name).catch(() => {});
+    return [];
+  }
+  const groupBlock = findEnclosingGroup(block);
+  const group = groupBlock ? String(groupBlock.getFieldValue("GROUP") ?? "") : "";
+  let columns = meta.columns.filter((column) => column.enumValues.length > 0);
+  if (group) {
+    columns = columns.filter((column) => column.groups.includes(group));
+  } else {
+    const schemaGroups = new Set(
+      meta.schemas
+        .filter((schema) => schema.types.includes("SEnum"))
+        .map((schema) => schema.name),
+    );
+    const inSchemas = columns.filter((column) =>
+      column.groups.some((item) => schemaGroups.has(item)),
+    );
+    if (inSchemas.length > 0) columns = inSchemas;
+  }
+  return [...new Set(columns.flatMap((column) => column.enumValues))];
+}
+
+/** Enum-map labels first, then remembered values not already among them. */
+function enumOptions(block: Blockly.Block | null | undefined): string[] {
+  const mapped = enumMapValues(block);
+  const history = enumValues(enumKey(block)).filter(
+    (value) => !mapped.includes(value),
+  );
+  return [...mapped, ...history];
+}
+
 function populateEnumDatalist(block: Blockly.Block | null | undefined) {
   if (typeof document === "undefined") return;
   let list = document.getElementById(ENUM_LIST_ID) as HTMLDataListElement | null;
@@ -163,7 +209,7 @@ function populateEnumDatalist(block: Blockly.Block | null | undefined) {
     document.body.appendChild(list);
   }
   list.replaceChildren(
-    ...enumValues(enumKey(block)).map((value) => {
+    ...enumOptions(block).map((value) => {
       const option = document.createElement("option");
       option.value = value;
       return option;
@@ -233,7 +279,9 @@ export class FieldEnumValue extends Blockly.FieldTextInput {
     if (!this.htmlInput_) return;
     populateEnumDatalist(this.getSourceBlock());
     this.htmlInput_.setAttribute("list", ENUM_LIST_ID);
-    this.htmlInput_.placeholder = "枚举值（会记住用过的值）";
+    this.htmlInput_.placeholder = enumMapValues(this.getSourceBlock()).length
+      ? "自定义枚举值"
+      : "枚举值（会记住用过的值）";
   }
 
   protected override showEditor_(
@@ -242,8 +290,8 @@ export class FieldEnumValue extends Blockly.FieldTextInput {
     manageEphemeralFocus?: boolean,
   ): void {
     if (typeof document === "undefined") return;
-    const values = enumValues(enumKey(this.getSourceBlock()));
-    // Nothing remembered yet: no dropdown to show.
+    const values = enumOptions(this.getSourceBlock());
+    // Nothing mapped or remembered yet: no dropdown to show.
     if (values.length === 0) {
       this.openTextEditor(e, quietInput, manageEphemeralFocus);
       return;

@@ -91,9 +91,9 @@ src/
 | DSL | `dsl/lexicon-context.ts` | 查询积木在树中的上下文：找所属词库 / `组`，读取词库名，维护积木类型 → 条件种类映射。 | `CONDITION_KINDS`、`findEnclosingLexicon()`、`findEnclosingGroup()`、`lexiconName()`、`conditionKind()` |
 | 字段 | `fields/flexible-dropdown.ts` | 长列表下拉基类：接受列表外的值、禁用选项缓存、超过 8 项加搜索框。 | `FlexibleDropdown`、`DropdownJson` |
 | 字段 | `fields/transform.ts` | 字体/滤镜合并下拉 `FieldTransformName`；`isFilterOp()`；滤镜时隐藏字符集行。 | `isFilterOp()`、`FieldTransformName` |
-| 字段 | `fields/lexicon.ts` | 词库名、schema 组、输出列、枚举值（本地历史）、宏名字段；注册 `field_*` 类型。 | `FieldLexiconName`、`FieldGroupName`、`FieldLexiconField`、`FieldEnumValue`、`FieldMacroName` 等 |
+| 字段 | `fields/lexicon.ts` | 词库名、schema 组、输出列、枚举值（列 `enummap` 标签 + 本地历史）、宏名字段；注册 `field_*` 类型。 | `FieldLexiconName`、`FieldGroupName`、`FieldLexiconField`、`FieldEnumValue`、`FieldMacroName` 等 |
 | 远端 | `api/base.ts` | 统一的服务地址与 `shsrc=ziblock` 标记。 | `TIANZI_API_ORIGIN`、`tianziUrl()` |
-| 远端 | `api/lexicons.ts` | 校验并解析 `/api/lex/list` 与 `/api/lex/jsonmeta/<name>`，提供单飞缓存供同步下拉/生成器读取。 | `fetchLexiconList()`、`fetchLexiconMeta()`、`loadLexiconList()`、`loadLexiconMeta()`、`getCachedLexicon*()`、`isKnownLexiconName()` 等 |
+| 远端 | `api/lexicons.ts` | 校验并解析 `/api/lex/list` 与 `/api/lex/jsonmeta/<name>`（含列的分组成员与枚举 `enummap`），提供单飞缓存供同步下拉/生成器读取。 | `fetchLexiconList()`、`fetchLexiconMeta()`、`loadLexiconList()`、`loadLexiconMeta()`、`getCachedLexicon*()`、`isKnownLexiconName()` 等 |
 | 远端 | `api/macros.ts` | 运行时拉取并解析 `reserved/alias.tsv`，单飞请求、超时、失败回退内置宏。 | `getMacroEntries()`、`loadMacroEntries()`、`macroTableStatus()` |
 | 远端 | `api/tianzi.ts` | 填字执行接口：`POST /api/tianzi { cmd, stack: true }`，返回语法树，带 120 秒超时。 | `fetchTianziStack()`、`TianziStack`、`TianziAstNode`、`TianziQuery*`、`TianziApiError` |
 | 导入 | `import/text-import.ts` | 把语法候选树还原成 Blockly 序列化状态：选候选、按 span 切文本/嵌套表达式、重建语句链与查询条件。 | `blocksFromStack()`、`workspaceStateFromStack()`、`ImportedWorkspace`、`TextImportError` |

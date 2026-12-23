@@ -64,6 +64,11 @@ export interface LexiconColumn {
   type: ColumnType;
   /** Groups this column belongs to. The wire format is a map of names. */
   groups: readonly string[];
+  /**
+   * Labels of an Enum column, ordered by the numeric enum value the server
+   * maps them to. Empty for non-enum columns and when `enummap` is null.
+   */
+  enumValues: readonly string[];
 }
 
 export interface LexiconSchema {
@@ -162,6 +167,20 @@ function parseFileInfo(value: unknown, path: string): LexiconFileInfo {
   };
 }
 
+function parseEnumMap(value: unknown, path: string): readonly string[] {
+  if (value == null) return [];
+  const map = expectRecord(value, path);
+  const entries = Object.entries(map).map(([label, order], index) => ({
+    label,
+    order: expectNumber(order, `${path}.${label}`),
+    index,
+  }));
+  // Enum labels are stored as numeric keys, so JSON/JS reorders them
+  // ascending; the mapped value is the enum's declared order.
+  entries.sort((a, b) => a.order - b.order || a.index - b.index);
+  return entries.map(({ label }) => label);
+}
+
 function parseColumn(value: unknown, path: string): LexiconColumn {
   const column = expectRecord(value, path);
   const groups = column.group ?? column.groups;
@@ -172,6 +191,7 @@ function parseColumn(value: unknown, path: string): LexiconColumn {
       groups == null
         ? []
         : Object.keys(expectRecord(groups, `${path}.group`)),
+    enumValues: parseEnumMap(column.enummap, `${path}.enummap`),
   };
 }
 
